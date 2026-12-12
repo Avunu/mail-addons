@@ -118,7 +118,10 @@ All three modules have automated tests. Notes from the module READMEs:
 ## Part of the Cloudflare Email suite
 
 Four open-source projects work together to give business systems email without SMTP
-credentials or IMAP polling:
+credentials or IMAP polling. Their shared documentation, the inbound contract and its
+test vectors live in the suite repository,
+[Avunu/cloudflare-email](https://github.com/Avunu/cloudflare-email), published at
+[docs.avunu.net/cloudflare-email/](https://docs.avunu.net/cloudflare-email/):
 
 | Project                                                                              | Role                                                                                                                       |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |

@@ -49,8 +49,9 @@ unless an IMAP/POP server exists too.
   id. A personal API token (_My Profile → API Tokens_) with the same permission also
   works.
 - **Email Routing** (free): enable it on the zone, then route the addresses Odoo should
-  receive (or the catch-all) to the deployed Worker with _Send to a Worker_. See the
-  Worker README for the deployment itself.
+  receive (or the catch-all) to the deployed Worker with _Send to a Worker_. See
+  [Deploying the relay](https://docs.avunu.net/cloudflare-email/docs/deploying-the-relay/)
+  for the deployment itself.
 
 ### 2. Outgoing mail server
 
@@ -102,6 +103,47 @@ The route is `auth="none"`; it never creates a session and never reveals why a s
 failed. On a multi-database host it needs `dbfilter`/`db_name` to resolve the database —
 a `?db=` redirect would lose the POST body.
 
+## Troubleshooting
+
+These are the Odoo-side checks. Relay-side symptoms and the ops API are in the suite's
+[Troubleshooting](https://docs.avunu.net/cloudflare-email/docs/troubleshooting/) guide.
+
+### Test Connection fails
+
+The message includes Cloudflare's response. A 401 or 403 means the token is wrong or
+lacks permission; an inactive token is reported as such. "Could not reach Cloudflare" is
+a network problem between Odoo and `api.cloudflare.com`. Test Connection calls the token
+verification endpoint and sends no message.
+
+### Mail goes to Exception
+
+Read the failure reason on the mail; a refusal by Cloudflare is prefixed with
+`CloudflareEmailError:`. The common ones:
+
+- **No recipient could be reached.** Cloudflare synchronously bounced or suppressed
+  every recipient. If only some were refused, Odoo logs a warning and reports success.
+- **More than 50 recipients.** To, Cc and Bcc combined are capped at 50.
+- **Message is too large.** The encoded message must fit in 5 MiB; Odoo checks before it
+  makes a request.
+- **Header limits.** Cloudflare allows 20 custom headers, 16 KB of headers in total and
+  2,048 bytes per value. Odoo trims the oldest `References` entries first.
+- **Refused `From` address.** See the `mail_server_id` limitation below.
+- **No body.** Cloudflare needs at least one non-empty text or HTML body.
+
+### Webhook errors
+
+Check the Odoo log first: every rejection is logged with the relay id from
+`X-Email-Relay-Id`.
+
+| Symptom                          | Likely cause                                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 401                              | The relay holds an old secret (after _Regenerate Secret_), the body was altered in transit, or the clocks differ by more than 300 s. |
+| 404                              | The key in the URL is wrong, the server is archived, or _Test & Confirm_ was not clicked.                                            |
+| 422                              | No alias matches the routed address and the server has no fallback model. Set one or create the alias.                               |
+| 500                              | An unexpected error in Odoo; the relay retries with back-off. Read the traceback in the Odoo log.                                    |
+| Confirmation refuses to proceed  | `web.base.url` is not `https://`. Fix it and confirm again.                                                                          |
+| Nothing arrives and no log lines | The request never reached Odoo. Check Email Routing, the relay's tenant secret and the reverse proxy.                                |
+
 ## Limitations
 
 - Asynchronous bounces never reach Odoo's `bounce@` alias: `Return-Path` is a
@@ -140,7 +182,12 @@ real HTTP requests against the running test server.
 
 ## Related
 
+- [Cloudflare Email](https://docs.avunu.net/cloudflare-email/) — the suite's
+  documentation: deploying the relay this module receives from, adding a database to it
+  as a tenant, and the full
+  [inbound contract](https://docs.avunu.net/cloudflare-email/docs/reference/inbound-contract/).
+  Source: [Avunu/cloudflare-email](https://github.com/Avunu/cloudflare-email).
 - [`Avunu/cloudflare-email-relay`](https://github.com/Avunu/cloudflare-email-relay) —
-  the Worker this module receives from, and the full wire contract.
+  the relay Worker itself.
 - [Cloudflare Email Service docs](https://developers.cloudflare.com/email-service/) —
   sending API, header allow-list, limits, Email Routing.
