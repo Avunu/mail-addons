@@ -51,6 +51,7 @@ constraint-dependencies = ["setuptools<81"]
     "odoo-addon-mail_activity_cancel_tracking" = { path = "../.odoo-nix/modules/social/mail_activity_cancel_tracking" }
     "odoo-addon-mail_activity_unlink_log" = { path = "../.odoo-nix/modules/social/mail_activity_unlink_log" }
     "odoo-addon-mail_cloudflare" = { path = "../mail_cloudflare", editable = true }
+    "odoo-addon-mail_composer_template_search" = { path = "../.odoo-nix/modules/social/mail_composer_template_search" }
     "odoo-addon-mail_gateway" = { path = "../.odoo-nix/modules/social/mail_gateway" }
     "odoo-addon-mail_gateway_instagram" = { path = "../.odoo-nix/modules/social/mail_gateway_instagram" }
     "odoo-addon-mail_gateway_telegram" = { path = "../.odoo-nix/modules/social/mail_gateway_telegram" }
@@ -59,6 +60,7 @@ constraint-dependencies = ["setuptools<81"]
     "odoo-addon-mail_gateway_twilio_sms_mirror" = { path = "../mail_gateway_twilio_sms_mirror", editable = true }
     "odoo-addon-mail_gateway_whatsapp" = { path = "../.odoo-nix/modules/social/mail_gateway_whatsapp" }
     "odoo-addon-mail_mention_suggestion_config" = { path = "../.odoo-nix/modules/social/mail_mention_suggestion_config" }
+    "odoo-addon-mail_message_import" = { path = "../.odoo-nix/modules/social/mail_message_import" }
     "odoo-addon-mail_notification_with_history" = { path = "../.odoo-nix/modules/social/mail_notification_with_history" }
     "odoo-addon-mail_thread_create_nolog" = { path = "../.odoo-nix/modules/social/mail_thread_create_nolog" }
     "odoo-addon-marketing_campaign_budget" = { path = "../.odoo-nix/modules/social/marketing_campaign_budget" }
