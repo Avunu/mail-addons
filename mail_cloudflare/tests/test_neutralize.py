@@ -33,8 +33,10 @@ class TestNeutralize(CloudflareCommon):
         self.env.flush_all()
         neutralize.neutralize_database(self.env.cr)
         self.env.invalidate_all()
+        # The raw SQL set database.is_neutralized behind get_param's cache.
+        self.env.registry.clear_cache()
 
-    def _send(self, email_from, email_to, notifications=None):
+    def _send(self, email_from, email_to, notifications=None, email_cc=None):
         IrMailServer = self.env["ir.mail_server"]
         if notifications:
             IrMailServer = IrMailServer.with_context(
@@ -43,6 +45,7 @@ class TestNeutralize(CloudflareCommon):
         message = IrMailServer.build_email(
             email_from=email_from,
             email_to=email_to,
+            email_cc=email_cc,
             subject="Your sign-in code",
             body="<p>123456</p>",
             subtype="html",
@@ -50,10 +53,9 @@ class TestNeutralize(CloudflareCommon):
         with self.mock_cloudflare():
             IrMailServer.send_email(message)
         return [
-            recipient["address"]
+            address
             for request in self.cf_requests
-            for kind in ("to", "cc", "bcc")
-            for recipient in (request["json"] or {}).get(kind, [])
+            for address in self._cf_recipients(request)
         ]
 
     def test_a_marked_server_sends_sign_in_codes_to_staff(self):
@@ -75,6 +77,20 @@ class TestNeutralize(CloudflareCommon):
             notifications="notifications@cf.example.com",
         )
         self.assertEqual(recipients, [self.staff])
+
+    def test_staff_copied_on_a_mail_to_a_member_still_get_it(self):
+        self.mail_server_cloudflare.cloudflare_send_when_neutralized = True
+        self._neutralize()
+        recipients = self._send(
+            "Fund <fund@cf.example.com>",
+            ["member@example.com"],
+            email_cc=[self.staff],
+        )
+        self.assertEqual(recipients, [self.staff])
+        self.assertEqual(
+            [entry["address"] for entry in self.cf_requests[0]["json"]["to"]],
+            [self.staff],
+        )
 
     @mute_logger("odoo.addons.base.models.ir_mail_server")
     def test_a_mail_to_no_staff_is_not_sent(self):
@@ -101,8 +117,8 @@ class TestNeutralize(CloudflareCommon):
         )
         neutralize.neutralize_database(self.env.cr)
         self.env.cr.execute(
-            "SELECT active FROM ir_mail_server WHERE id = %s",
+            "SELECT active, cloudflare_api_token FROM ir_mail_server WHERE id = %s",
             [self.mail_server_cloudflare.id],
         )
-        self.assertEqual(self.env.cr.fetchone(), (False,))
+        self.assertEqual(self.env.cr.fetchone(), (False, None))
         self.env.invalidate_all(flush=False)

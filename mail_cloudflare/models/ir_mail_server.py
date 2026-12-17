@@ -50,6 +50,7 @@ class IrMailServer(models.Model):
     )
     cloudflare_send_when_neutralized = fields.Boolean(
         string="Send When Neutralized",
+        copy=False,
         help="A neutralized copy of this database (odoo neutralize: a pull "
         "request's preview, a restore with --neutralize) switches every outgoing "
         "mail server off and clears its credentials. Tick this to keep this one "

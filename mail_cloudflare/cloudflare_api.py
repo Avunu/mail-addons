@@ -194,6 +194,11 @@ def _split_recipients(message, smtp_to_list):
         # message per recipient anyway, so a lone hidden recipient becomes the
         # visible one; several stay hidden rather than exposed to each other.
         to, bcc = bcc, []
+    elif not to and cc:
+        # The To recipients were all dropped (a neutralized copy sends only to
+        # internal users, ``CloudflareSendingSession.only_to``): the first Cc
+        # becomes the visible recipient.
+        to, cc = cc[:1], cc[1:]
     total = len(to) + len(cc) + len(bcc)
     if not total:
         raise CloudflareEmailError("No recipient left after envelope validation.")
@@ -572,9 +577,17 @@ class CloudflareSendingSession:
                 fatal=True,
             )
         if self.only_to is not None:
-            smtp_to_list = [
+            kept = [
                 address for address in smtp_to_list if address.lower() in self.only_to
             ]
+            if len(kept) < len(smtp_to_list):
+                _logger.info(
+                    "Neutralized copy: %s recipient(s) of %s dropped (not internal "
+                    "users)",
+                    len(smtp_to_list) - len(kept),
+                    message["Message-Id"],
+                )
+            smtp_to_list = kept
             if not smtp_to_list:
                 raise CloudflareEmailError(
                     "Not sent: this database is a neutralized copy, which sends "
