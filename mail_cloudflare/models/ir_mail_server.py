@@ -48,6 +48,17 @@ class IrMailServer(models.Model):
         help='An API token with the "Email Sending: Edit" permission on the '
         "account above.",
     )
+    cloudflare_keep_on_neutralize = fields.Boolean(
+        string="Keep Sending on Neutralized Copies",
+        groups="base.group_system",
+        help="A neutralized copy of this database (odoo neutralize: a pull "
+        "request's preview, a restore with --neutralize) switches every outgoing "
+        "mail server off. Tick this to switch this one back on there, so a copy "
+        "can still send sign-in codes from the FROM Filtering domain. The copy "
+        "keeps this server's token, and its crons stay off, but anything it "
+        "sends at once goes to real addresses. Mail from any other domain still "
+        "goes nowhere.",
+    )
 
     # -- presentation ---------------------------------------------------------
 

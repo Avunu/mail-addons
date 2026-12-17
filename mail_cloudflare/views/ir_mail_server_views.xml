@@ -43,6 +43,7 @@
                             required="smtp_authentication == 'cloudflare'"
                             password="True"
                         />
+                        <field name="cloudflare_keep_on_neutralize" />
                     </group>
                     <group>
                         <div colspan="2" class="text-muted">
