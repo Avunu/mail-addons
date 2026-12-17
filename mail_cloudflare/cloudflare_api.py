@@ -531,9 +531,12 @@ class CloudflareSendingSession:
         from_filter,
         smtp_from,
         mail_server_name,
+        only_to=None,
         http=None,
     ):
         self.account_id = account_id
+        # Lowercased addresses this session may send to; None: anyone.
+        self.only_to = only_to
         self.from_filter = from_filter
         self.smtp_from = smtp_from
         self.mail_server_name = mail_server_name
@@ -568,6 +571,15 @@ class CloudflareSendingSession:
                 code=self._fatal_error.code,
                 fatal=True,
             )
+        if self.only_to is not None:
+            smtp_to_list = [
+                address for address in smtp_to_list if address.lower() in self.only_to
+            ]
+            if not smtp_to_list:
+                raise CloudflareEmailError(
+                    "Not sent: this database is a neutralized copy, which sends "
+                    "only to internal users."
+                )
         payload = build_payload(message, smtp_to_list)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if len(body) > MAX_BODY_BYTES:
