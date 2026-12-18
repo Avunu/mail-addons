@@ -188,11 +188,17 @@ def _split_recipients(message, smtp_to_list):
     bcc = [
         _address(("", address)) for key, address in envelope.items() if key not in seen
     ]
-    if not to and len(bcc) == 1:
-        # ``to`` is mandatory. The header can stop matching the envelope when
-        # core forged it (``X-Forge-To``, discuss channels), and Odoo sends one
-        # message per recipient anyway, so a lone hidden recipient becomes the
-        # visible one; several stay hidden rather than exposed to each other.
+    if not to and cc:
+        # ``to`` is mandatory. Every To recipient can be gone from the envelope
+        # (a neutralized copy sends only to internal users,
+        # ``CloudflareSendingSession.only_to``; ``send_validated_to``): the
+        # first Cc becomes the visible recipient, before any Bcc would.
+        to, cc = cc[:1], cc[1:]
+    elif not to and len(bcc) == 1:
+        # The header can stop matching the envelope when core forged it
+        # (``X-Forge-To``, discuss channels), and Odoo sends one message per
+        # recipient anyway, so a lone hidden recipient becomes the visible one;
+        # several stay hidden rather than exposed to each other.
         to, bcc = bcc, []
     total = len(to) + len(cc) + len(bcc)
     if not total:
@@ -531,9 +537,12 @@ class CloudflareSendingSession:
         from_filter,
         smtp_from,
         mail_server_name,
+        only_to=None,
         http=None,
     ):
         self.account_id = account_id
+        # Lowercased addresses this session may send to; None: anyone.
+        self.only_to = only_to
         self.from_filter = from_filter
         self.smtp_from = smtp_from
         self.mail_server_name = mail_server_name
@@ -568,6 +577,23 @@ class CloudflareSendingSession:
                 code=self._fatal_error.code,
                 fatal=True,
             )
+        if self.only_to is not None:
+            kept = [
+                address for address in smtp_to_list if address.lower() in self.only_to
+            ]
+            if len(kept) < len(smtp_to_list):
+                _logger.info(
+                    "Neutralized copy: %s recipient(s) of %s dropped (not internal "
+                    "users)",
+                    len(smtp_to_list) - len(kept),
+                    message["Message-Id"],
+                )
+            smtp_to_list = kept
+            if not smtp_to_list:
+                raise CloudflareEmailError(
+                    "Not sent: this database is a neutralized copy, which sends "
+                    "only to internal users."
+                )
         payload = build_payload(message, smtp_to_list)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if len(body) > MAX_BODY_BYTES:

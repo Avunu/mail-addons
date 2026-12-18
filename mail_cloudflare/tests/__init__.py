@@ -6,3 +6,4 @@ from . import test_ir_mail_server
 from . import test_mail_mail
 from . import test_fetchmail_server
 from . import test_inbound_controller
+from . import test_neutralize

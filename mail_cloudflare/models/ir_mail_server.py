@@ -48,6 +48,16 @@ class IrMailServer(models.Model):
         help='An API token with the "Email Sending: Edit" permission on the '
         "account above.",
     )
+    cloudflare_send_when_neutralized = fields.Boolean(
+        string="Send When Neutralized",
+        copy=False,
+        help="A neutralized copy of this database (odoo neutralize: a pull "
+        "request's preview, a restore with --neutralize) switches every outgoing "
+        "mail server off and clears its credentials. Tick this to keep this one "
+        "on there, with its token, so staff can still get their sign-in codes. "
+        "On a neutralized copy it sends only to internal users' addresses; "
+        "every other recipient is dropped.",
+    )
 
     # -- presentation ---------------------------------------------------------
 
@@ -148,7 +158,25 @@ class IrMailServer(models.Model):
             from_filter=server.from_filter,
             smtp_from=smtp_from,
             mail_server_name=server.display_name,
+            only_to=server._cloudflare_neutralized_recipients(),
         )
+
+    def _cloudflare_neutralized_recipients(self):
+        """On a neutralized copy, the only addresses a Cloudflare server may
+        send to: internal users'. None elsewhere (anyone).
+
+        A copy holds production's contacts, and core sends a mail no server's
+        FROM Filtering matches as the notifications address, through the server
+        of that domain: without this, a marked server would mail members from a
+        preview.
+        """
+        neutralized = (
+            self.env["ir.config_parameter"].sudo().get_param("database.is_neutralized")
+        )
+        if not neutralized:
+            return None
+        staff = self.env["res.users"].sudo().search([("share", "=", False)])
+        return frozenset(filter(None, staff.mapped("email_normalized")))
 
     def connect(
         self,

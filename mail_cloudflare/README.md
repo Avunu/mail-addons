@@ -67,6 +67,20 @@ Click _Test Connection_. Also make sure the company's alias domain (_Settings �
 → Discuss → Alias Domain_) is the domain routed in step 1, so `catchall@`, `bounce@` and
 `notifications@` exist on it.
 
+#### Neutralized copies
+
+`odoo neutralize` (a pull request's preview, a restore with `--neutralize`) switches
+every outgoing mail server off and clears its credentials, so a copy of production
+cannot email anyone, including the sign-in codes of two-factor authentication. Tick
+**Send When Neutralized** on a Cloudflare server to keep that one on, with its token, in
+the copy (the module's `data/neutralize.sql`; a server production had archived is
+switched on too). Every other Cloudflare server loses its token.
+
+On a neutralized copy a marked server sends only to internal users' addresses and drops
+every other recipient; a mail left with none fails with that reason. This guard matters:
+Odoo sends a mail whose sender no server matches as the notifications address, through
+the server of that domain, which with the setup above is the Cloudflare server.
+
 ### 3. Incoming mail server
 
 _Settings → Technical → Incoming Mail Servers → New_, type **Cloudflare Email Worker**,
