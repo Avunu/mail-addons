@@ -188,17 +188,18 @@ def _split_recipients(message, smtp_to_list):
     bcc = [
         _address(("", address)) for key, address in envelope.items() if key not in seen
     ]
-    if not to and len(bcc) == 1:
-        # ``to`` is mandatory. The header can stop matching the envelope when
-        # core forged it (``X-Forge-To``, discuss channels), and Odoo sends one
-        # message per recipient anyway, so a lone hidden recipient becomes the
-        # visible one; several stay hidden rather than exposed to each other.
-        to, bcc = bcc, []
-    elif not to and cc:
-        # The To recipients were all dropped (a neutralized copy sends only to
-        # internal users, ``CloudflareSendingSession.only_to``): the first Cc
-        # becomes the visible recipient.
+    if not to and cc:
+        # ``to`` is mandatory. Every To recipient can be gone from the envelope
+        # (a neutralized copy sends only to internal users,
+        # ``CloudflareSendingSession.only_to``; ``send_validated_to``): the
+        # first Cc becomes the visible recipient, before any Bcc would.
         to, cc = cc[:1], cc[1:]
+    elif not to and len(bcc) == 1:
+        # The header can stop matching the envelope when core forged it
+        # (``X-Forge-To``, discuss channels), and Odoo sends one message per
+        # recipient anyway, so a lone hidden recipient becomes the visible one;
+        # several stay hidden rather than exposed to each other.
+        to, bcc = bcc, []
     total = len(to) + len(cc) + len(bcc)
     if not total:
         raise CloudflareEmailError("No recipient left after envelope validation.")
