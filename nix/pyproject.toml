@@ -52,6 +52,7 @@ constraint-dependencies = ["setuptools<81"]
     "odoo-addon-mail_activity_unlink_log" = { path = "../.odoo-nix/modules/social/mail_activity_unlink_log" }
     "odoo-addon-mail_cloudflare" = { path = "../mail_cloudflare", editable = true }
     "odoo-addon-mail_composer_template_search" = { path = "../.odoo-nix/modules/social/mail_composer_template_search" }
+    "odoo-addon-mail_filter_addressee_by_contact" = { path = "../.odoo-nix/modules/social/mail_filter_addressee_by_contact" }
     "odoo-addon-mail_gateway" = { path = "../.odoo-nix/modules/social/mail_gateway" }
     "odoo-addon-mail_gateway_instagram" = { path = "../.odoo-nix/modules/social/mail_gateway_instagram" }
     "odoo-addon-mail_gateway_telegram" = { path = "../.odoo-nix/modules/social/mail_gateway_telegram" }
