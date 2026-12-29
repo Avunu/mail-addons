@@ -59,11 +59,10 @@ history in Discuss.
 
 ## Branches
 
-`develop` is the default branch and the one pull requests go to. Its code targets Odoo
-18.0, the series named in `.odoo-series`. `18.0` follows `develop` automatically (a
-workflow fast-forwards it after every push) and is the branch to install or pin. When a
-newer Odoo series is maintained, it gets its own branch (`19.0`, …) and changes flow up
-to it from `develop`.
+`18.0` is the default branch and the one pull requests go to. Its code targets Odoo
+18.0, the series named in `.odoo-series`. `18.0-release` moves only when a release is
+made, and is the branch to install or pin. When a newer Odoo series is maintained, it
+gets its own pair of branches (`19.0` and `19.0-release`, …).
 
 ## Install
 
@@ -71,11 +70,11 @@ Requires Odoo 18.0 and a PostgreSQL database. Pick the module or modules you wan
 pulls in the modules it depends on (see below), and those must be on your `addons_path`
 first.
 
-With a plain Odoo checkout, clone this repository on its `18.0` branch and add it to the
-addons path:
+With a plain Odoo checkout, clone this repository on its `18.0-release` branch and add
+it to the addons path:
 
 ```sh
-git clone --branch 18.0 https://github.com/Avunu/mail-addons.git
+git clone --branch 18.0-release https://github.com/Avunu/mail-addons.git
 odoo-bin --addons-path=odoo/addons,/path/to/mail-addons,<your other addons paths> \
   -d <database> -i <module> --stop-after-init
 ```
@@ -86,7 +85,7 @@ and the addons path is regenerated from the folders present (run `direnv reload`
 afterwards):
 
 ```sh
-odoo module add Avunu/mail-addons 18.0
+odoo module add Avunu/mail-addons 18.0-release
 ```
 
 OCA dependencies can be added by module name, which also adds the OCA repository that
@@ -153,12 +152,12 @@ All three modules have automated tests. Notes from the module READMEs:
 Four open-source projects work together to give business systems email without SMTP
 credentials or IMAP polling:
 
-| Project                                                                              | Role                                                                                                                       |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| [cloudflare-email-relay](https://github.com/Avunu/cloudflare-email-relay)            | Multi-tenant inbound Worker: stores each message in R2, then delivers it to the right system with signed, retried requests |
-| [cloudflare_email_delivery](https://github.com/Avunu/cloudflare_email_delivery)      | Frappe and ERPNext adapter                                                                                                 |
-| [mail_cloudflare](https://github.com/Avunu/mail-addons/tree/develop/mail_cloudflare) | Odoo adapter                                                                                                               |
-| [wordpress-cloudflare-email](https://github.com/Avunu/wordpress-cloudflare-email)    | WordPress plugin: outbound mail and a delivery log                                                                         |
+| Project                                                                           | Role                                                                                                                       |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [cloudflare-email-relay](https://github.com/Avunu/cloudflare-email-relay)         | Multi-tenant inbound Worker: stores each message in R2, then delivers it to the right system with signed, retried requests |
+| [cloudflare_email_delivery](https://github.com/Avunu/cloudflare_email_delivery)   | Frappe and ERPNext adapter                                                                                                 |
+| [mail_cloudflare](https://github.com/Avunu/mail-addons/tree/18.0/mail_cloudflare) | Odoo adapter                                                                                                               |
+| [wordpress-cloudflare-email](https://github.com/Avunu/wordpress-cloudflare-email) | WordPress plugin: outbound mail and a delivery log                                                                         |
 
 Need it set up for your business? [Avunu](https://avunu.net) can help.
 
