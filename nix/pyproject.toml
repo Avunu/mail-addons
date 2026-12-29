@@ -106,3 +106,7 @@ profile = "github:Avunu/odoo-standards-profile/release"
 
 [tool.odoo-nix.icons]
 src-icon = "assets/icons/mail-addons.png"
+
+[tool.odoo-nix.readme]
+title = "Avunu mail addons"
+tagline = "Email through Cloudflare and two-way SMS through Twilio for Odoo"
