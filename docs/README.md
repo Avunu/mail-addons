@@ -14,15 +14,48 @@ The repository is named after [OCA/mail](https://github.com/OCA/mail), where OCA
 the `mail_gateway` framework from 19.0; on 18.0 that framework, which the Twilio modules
 build on, is in [OCA/social](https://github.com/OCA/social).
 
-## Modules
+<!-- odoo-nix:begin addons -->
 
-| Module                                                                | What it does                                                                                                                                                    | Licence           |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| [`mail_cloudflare`](mail_cloudflare.md)                               | Sends mail through the Cloudflare Email Sending API and receives it from the Cloudflare email relay over a signed webhook; no SMTP or IMAP provider in the loop | AGPL-3.0-or-later |
-| [`mail_gateway_twilio`](mail_gateway_twilio.md)                       | Two-way SMS through Twilio, with inbound MMS media as attachments, one Discuss thread per contact, built on the OCA `mail_gateway` framework                    | AGPL-3.0-or-later |
-| [`mail_gateway_twilio_sms_mirror`](mail_gateway_twilio_sms_mirror.md) | Mirrors Odoo's outbound core and marketing SMS into the matching Twilio gateway threads so replies sit next to what they answer                                 | AGPL-3.0-or-later |
+<!-- prettier-ignore-start -->
 
-Each module's README explains why it exists and how it works.
+## Addons
+
+### [Cloudflare Email Transport](mail_cloudflare.md)
+
+`mail_cloudflare`
+
+Send and receive Odoo email through Cloudflare, with no SMTP or IMAP provider in the
+loop. Outbound mail goes to the **Cloudflare Email Sending** REST API straight from
+`ir.mail_server`; inbound mail arrives from the **Cloudflare email relay** (the
+[`@avunu/cloudflare-email-relay`](https://github.com/Avunu/cloudflare-email-relay)
+Worker, deployed per fleet) over a signed HTTPS webhook and is fed to
+`mail.thread.message_process()` — the same path IMAP polling and `odoo-mailgate.py` use,
+so aliases, reply threading, bounces and the Incoming Mail Server options all behave as
+they do today.
+
+### [Mail Twilio Gateway](mail_gateway_twilio.md)
+
+`mail_gateway_twilio`
+
+Two-way **SMS/MMS** for Odoo 18 via [Twilio](https://www.twilio.com), built on the OCA
+[`mail_gateway`](https://github.com/OCA/social) framework. Inbound messages land as a
+conversation in **Discuss** (one thread per contact); replying in that thread sends an
+SMS back. Delivery status is tracked, and inbound picture/media messages (MMS) arrive as
+attachments.
+
+### [Twilio Gateway - SMS Mirror](mail_gateway_twilio_sms_mirror.md)
+
+`mail_gateway_twilio_sms_mirror`
+
+Bridges Odoo's core SMS pipeline into `mail_gateway_twilio` threads. Every outbound
+**core-notification SMS** and **SMS Marketing** message is mirrored into the recipient's
+per-contact Twilio gateway channel, so the customer's inbound replies (captured by the
+gateway webhook) thread together with the message they are answering — one unified
+history in Discuss.
+
+<!-- prettier-ignore-end -->
+
+<!-- odoo-nix:end addons -->
 
 ## Branches
 
