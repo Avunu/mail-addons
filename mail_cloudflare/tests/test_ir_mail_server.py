@@ -26,6 +26,8 @@ from odoo.addons.mail_cloudflare.cloudflare_api import (
     SEND_URL,
     USER_VERIFY_URL,
     CloudflareSendingSession,
+    RelaySendingSession,
+    sign_send,
 )
 from odoo.addons.mail_cloudflare.tests.common import CloudflareCommon
 
@@ -395,6 +397,97 @@ class TestIrMailServer(CloudflareCommon):
         with self.assertRaisesRegex(MailDeliveryException, "MiB"):
             self._send(message=message)
         self.assertEqual(self.cf_requests, [])
+
+    # -- through the relay -----------------------------------------------------
+
+    def _assert_signed(self, request, secret):
+        headers = request["headers"]
+        self.assertEqual(
+            headers["X-Email-Relay-Signature"],
+            sign_send(
+                secret,
+                headers["X-Email-Relay-Timestamp"],
+                headers["X-Email-Relay-Id"],
+                request["body"] or b"",
+            ),
+        )
+        self.assertNotIn("Authorization", headers)
+
+    def test_relay_send_signs_with_the_incoming_servers_secret(self):
+        outgoing, incoming = self._create_cloudflare_relay_servers()
+        message = self._build(email_from="Sender <sender@relay.example.com>")
+        returned = self._send(message=message, mail_server_id=outgoing.id)
+        self.assertEqual(returned, message["Message-Id"])
+        [request] = self.cf_requests
+        self.assertEqual(request["url"], self.CF_RELAY_URL)
+        self.assertEqual(
+            request["json"]["to"], [{"address": "alice@example.com", "name": "Alice"}]
+        )
+        self._assert_signed(request, incoming.cloudflare_webhook_secret)
+
+    def test_relay_follows_a_regenerated_secret(self):
+        outgoing, incoming = self._create_cloudflare_relay_servers()
+        old = incoming.cloudflare_webhook_secret
+        incoming.action_regenerate_cloudflare_webhook_secret()
+        self.assertNotEqual(incoming.cloudflare_webhook_secret, old)
+        self._send(mail_server_id=outgoing.id)
+        self._assert_signed(self.cf_requests[0], incoming.cloudflare_webhook_secret)
+
+    def test_relay_constraints(self):
+        for values in (
+            {"cloudflare_relay_server_id": False},
+            {"cloudflare_relay_url": "https://relay.example.com"},
+            {"cloudflare_relay_url": "http://relay.example.com/send/acme"},
+            {"from_filter": False},
+        ):
+            with self.subTest(values=values), self.assertRaises(ValidationError):
+                self._create_cloudflare_relay_servers(**values)
+        imap = self.env["fetchmail.server"].create({"name": "IMAP"})
+        with self.assertRaises(ValidationError):
+            self._create_cloudflare_relay_servers(cloudflare_relay_server_id=imap.id)
+        # without the relay the token is needed again
+        outgoing, _incoming = self._create_cloudflare_relay_servers()
+        with self.assertRaises(ValidationError):
+            outgoing.cloudflare_relay_url = False
+
+    def test_relay_form_picks_the_only_incoming_server(self):
+        self.env["fetchmail.server"].search(
+            [("server_type", "=", "cloudflare")]
+        ).unlink()
+        incoming = self.env["fetchmail.server"].create(
+            {"name": "Email Relay", "server_type": "cloudflare"}
+        )
+        form = Form(self.env["ir.mail_server"])
+        form.name = "Relay"
+        form.from_filter = "relay.example.com"
+        form.smtp_authentication = "cloudflare"
+        form.cloudflare_relay_url = self.CF_RELAY_URL
+        self.assertEqual(form.cloudflare_relay_server_id, incoming)
+        server = form.save()
+        with self.mock_cloudflare():
+            session = self.env["ir.mail_server"].connect(mail_server_id=server.id)
+        self.assertIsInstance(session, RelaySendingSession)
+
+    def test_relay_connection_test(self):
+        outgoing, incoming = self._create_cloudflare_relay_servers()
+        with self.mock_cloudflare():
+            result = outgoing.test_smtp_connection()
+        self.assertEqual(result["params"]["type"], "success")
+        [request] = self.cf_requests
+        self.assertEqual(request["url"], f"{self.CF_RELAY_URL}/verify")
+        self._assert_signed(request, incoming.cloudflare_webhook_secret)
+        responses = [self._cf_error(401, "E_UNAUTHORIZED", "bad signature")]
+        with (
+            self.mock_cloudflare(responses),
+            self.assertRaisesRegex(UserError, "The email relay refused.*HTTP 401"),
+        ):
+            outgoing.test_smtp_connection()
+
+    def test_relay_without_a_secret(self):
+        outgoing, incoming = self._create_cloudflare_relay_servers()
+        incoming.cloudflare_webhook_secret = False
+        with self.mock_cloudflare(), self.assertRaises(UserError):
+            self.env["ir.mail_server"].connect(mail_server_id=outgoing.id)
 
     # -- test_smtp_connection --------------------------------------------------
 

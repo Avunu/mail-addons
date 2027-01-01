@@ -98,6 +98,7 @@ class MockCloudflareCase:
 
     CF_ACCOUNT_ID = "0123456789abcdef0123456789abcdef"
     CF_API_TOKEN = "cf-test-token"
+    CF_RELAY_URL = "https://email-relay.example.workers.dev/send/acme"
 
     @contextmanager
     def mock_cloudflare(self, responses=None):
@@ -179,6 +180,8 @@ class MockCloudflareCase:
                     "result": {"id": "token-id", "status": "active"},
                 },
             )
+        if record["url"].endswith("/verify"):  # the relay's connection check
+            return (200, {"success": True, "errors": [], "result": {"tenant": "acme"}})
         return cls._cf_success(delivered=cls._cf_recipients(record))
 
     @staticmethod
@@ -354,3 +357,23 @@ class CloudflareCommon(MailCommon, MockCloudflareCase):
                 **values,
             }
         )
+
+    @classmethod
+    def _create_cloudflare_relay_servers(cls, **values):
+        """An incoming Cloudflare server and an outgoing one that sends through
+        the email relay with its webhook secret: ``(outgoing, incoming)``."""
+        incoming = cls.env["fetchmail.server"].create(
+            {"name": "Email Relay", "server_type": "cloudflare"}
+        )
+        outgoing = cls._create_cloudflare_mail_server(
+            **{
+                "name": "Through the relay",
+                "cloudflare_account_id": False,
+                "cloudflare_api_token": False,
+                "cloudflare_relay_url": cls.CF_RELAY_URL,
+                "cloudflare_relay_server_id": incoming.id,
+                "from_filter": "relay.example.com",
+                **values,
+            }
+        )
+        return outgoing, incoming

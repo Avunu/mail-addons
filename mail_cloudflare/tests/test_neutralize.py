@@ -108,12 +108,40 @@ class TestNeutralize(CloudflareCommon):
         found, _email_from = server._find_mail_server("Fund <fund@cf.example.com>")
         self.assertEqual(found.name, "neutralization - disable emails")
 
+    def test_an_unmarked_relay_server_loses_its_address_and_secret(self):
+        outgoing, incoming = self._create_cloudflare_relay_servers()
+        self._neutralize()
+        self.assertFalse(outgoing.active)
+        self.assertFalse(outgoing.cloudflare_relay_url)
+        self.assertFalse(incoming.cloudflare_webhook_secret)
+
+    def test_a_marked_relay_server_keeps_sending_to_staff(self):
+        outgoing, incoming = self._create_cloudflare_relay_servers(
+            cloudflare_send_when_neutralized=True
+        )
+        _other, unused = self._create_cloudflare_relay_servers()
+        secret = incoming.cloudflare_webhook_secret
+        self._neutralize()
+        self.assertTrue(outgoing.active)
+        self.assertEqual(incoming.cloudflare_webhook_secret, secret)
+        self.assertFalse(unused.cloudflare_webhook_secret)
+        self.assertEqual(
+            self._send(
+                "Fund <fund@relay.example.com>", [self.staff, "member@example.com"]
+            ),
+            [self.staff],
+        )
+        self.assertEqual(self.cf_requests[0]["url"], self.CF_RELAY_URL)
+
     def test_production_not_yet_upgraded_is_neutralized(self):
         """A preview neutralizes its copy before upgrading it: the copy can
         lack the column this module adds."""
         self.env.flush_all()
         self.env.cr.execute(
-            "ALTER TABLE ir_mail_server DROP COLUMN cloudflare_send_when_neutralized"
+            """ALTER TABLE ir_mail_server
+                DROP COLUMN cloudflare_send_when_neutralized,
+                DROP COLUMN cloudflare_relay_url,
+                DROP COLUMN cloudflare_relay_server_id"""
         )
         neutralize.neutralize_database(self.env.cr)
         self.env.cr.execute(
