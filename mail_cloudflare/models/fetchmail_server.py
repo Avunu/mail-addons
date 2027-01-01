@@ -94,7 +94,8 @@ class FetchmailServer(models.Model):
         readonly=True,
         groups="base.group_system",
         help="Key the Cloudflare email relay signs every request with (the "
-        '"secret" of this tenant\'s relay secret). Regenerate it to revoke a '
+        '"secret" of this tenant\'s relay secret), and an outgoing mail server '
+        "that sends through the relay signs with. Regenerate it to revoke a "
         "leaked secret, then update the relay.",
     )
     cloudflare_webhook_url = fields.Char(
@@ -161,7 +162,7 @@ class FetchmailServer(models.Model):
         changes or the secret is regenerated.
         """
         return f"""Onboard this database as a tenant of the Cloudflare email relay
-(@avunu/cloudflare-email-relay) and route the alias domain's addresses to the
+(@avunu/email-relay-worker) and route the alias domain's addresses to the
 relay Worker: Cloudflare > Email Routing > Send to a Worker.
 
 Tenant secret (the relay's TENANT_<SLUG>, a JSON object):

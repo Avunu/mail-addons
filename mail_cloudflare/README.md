@@ -1,18 +1,21 @@
 # Cloudflare Email Transport
 
 Send and receive Odoo email through Cloudflare, with no SMTP or IMAP provider in the
-loop. Outbound mail goes to the **Cloudflare Email Sending** REST API straight from
-`ir.mail_server`; inbound mail arrives from the **Cloudflare email relay** (the
-[`@avunu/cloudflare-email-relay`](https://github.com/Avunu/cloudflare-email-relay)
-Worker, deployed per fleet) over a signed HTTPS webhook and is fed to
-`mail.thread.message_process()` — the same path IMAP polling and `odoo-mailgate.py` use,
-so aliases, reply threading, bounces and the Incoming Mail Server options all behave as
-they do today.
+loop. Outbound mail goes from `ir.mail_server` to **Cloudflare Email Sending**, by way
+of the **Cloudflare email relay** (the
+[`@avunu/email-relay-worker`](https://github.com/Avunu/email-relay-worker) Worker,
+deployed per fleet) or straight to the REST API; inbound mail arrives from the relay
+over a signed HTTPS webhook. One secret, shared with the relay, signs both directions.
+Inbound mail is fed to `mail.thread.message_process()` — the same path IMAP polling and
+`odoo-mailgate.py` use, so aliases, reply threading, bounces and the Incoming Mail
+Server options all behave as they do today.
 
 ## What it does
 
 **Outbound.** An outgoing mail server with authentication _Cloudflare Email Sending_
-holds an account id and an API token instead of a host and a password. When Odoo sends,
+holds the relay's address, or an account id and an API token, instead of a host and a
+password. Through the relay, each message is signed with the webhook secret of the
+incoming server below, and the database holds no Cloudflare credential. When Odoo sends,
 the message it built is turned into one REST call: `From`/`To`/`Cc` from the headers,
 `Bcc` from the envelope, text and HTML bodies, attachments (inline ones by
 `Content-ID`), `Reply-To`, and the headers Cloudflare allows (`In-Reply-To`,
@@ -20,11 +23,11 @@ the message it built is turned into one REST call: `From`/`To`/`Cc` from the hea
 value `mail.message` stores and matches replies against — and adds it to `References`,
 because Cloudflare assigns a `Message-ID` of its own; replying clients propagate
 `References`, so replies still thread. Rate limits and transient errors are retried
-briefly; an invalid token fails the rest of the batch fast; recipients Cloudflare
-bounces or suppresses outright put the mail in the _Exception_ state with the reason.
-`Test Connection` verifies the token. Everything else in the sending path (`mail.mail`
-queue, failure handling, `From` rewriting when the sender is not on your domain) is
-stock Odoo — only `connect()` is overridden.
+briefly; an invalid token or secret fails the rest of the batch fast; recipients
+Cloudflare bounces or suppresses outright put the mail in the _Exception_ state with the
+reason. `Test Connection` verifies the token, or the secret with the relay. Everything
+else in the sending path (`mail.mail` queue, failure handling, `From` rewriting when the
+sender is not on your domain) is stock Odoo — only `connect()` is overridden.
 
 **Inbound.** An incoming mail server of type _Cloudflare Email Worker_ has no host or
 login; it carries a **webhook key** (part of the URL) and a **signing secret**, both
@@ -44,7 +47,8 @@ unless an IMAP/POP server exists too.
 
 - **Email Sending** (Workers Paid plan): _Compute → Email Service → Email Sending →
   Onboard Domain_ for every domain you send from (Cloudflare adds the bounce
-  MX/SPF/DKIM/DMARC records). Create an account-owned API token (_Manage Account →
+  MX/SPF/DKIM/DMARC records). Sending through the relay needs nothing more here. To call
+  the API from Odoo instead, create an account-owned API token (_Manage Account →
   Account API Tokens_) with the **Email Sending: Edit** permission and note the account
   id. A personal API token (_My Profile → API Tokens_) with the same permission also
   works.
@@ -54,12 +58,16 @@ unless an IMAP/POP server exists too.
 
 ### 2. Outgoing mail server
 
+Through the relay, create the incoming mail server (step 3) first: it holds the secret.
+
 _Settings → Technical → Outgoing Mail Servers → New_:
 
 | Field                             | Value                                                                                                                                                                            |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Authenticate with                 | Cloudflare Email Sending                                                                                                                                                         |
-| Cloudflare Account ID / API Token | from step 1                                                                                                                                                                      |
+| Relay Send URL                    | `https://<relay host>/send/<tenant slug>`, for a relay with sending turned on. Leave empty to call the API with a token                                                          |
+| Relay Incoming Server             | the incoming mail server of step 3, whose **Webhook Secret** signs what is sent (filled in when there is only one)                                                               |
+| Cloudflare Account ID / API Token | only without a Relay Send URL: from step 1                                                                                                                                       |
 | FROM Filtering                    | the onboarded domain (`example.com`) — required: Cloudflare only sends from onboarded domains, and this is what makes Odoo rewrite a foreign `From` to the notifications address |
 | Maximum Email Size                | 5 MB (set automatically; Cloudflare's limit for the whole message)                                                                                                               |
 
@@ -74,7 +82,8 @@ every outgoing mail server off and clears its credentials, so a copy of producti
 cannot email anyone, including the sign-in codes of two-factor authentication. Tick
 **Send When Neutralized** on a Cloudflare server to keep that one on, with its token, in
 the copy (the module's `data/neutralize.sql`; a server production had archived is
-switched on too). Every other Cloudflare server loses its token.
+switched on too). Every other Cloudflare server loses its token or its relay address,
+and every incoming server loses its webhook secret unless a marked server signs with it.
 
 On a neutralized copy a marked server sends only to internal users' addresses and drops
 every other recipient; a mail left with none fails with that reason. This guard matters:
@@ -90,7 +99,8 @@ the **Webhook URL** (derived from `web.base.url`, which must be `https://` — p
 Secret**; hand them to the relay fleet's onboarding as the tenant's `inboundUrl` and
 `secret`, and route the alias domain's addresses to the relay Worker in Cloudflare's
 Email Routing. _Regenerate Secret_ rotates the secret only (the URL stays), so only the
-tenant's relay secret needs updating afterwards.
+tenant's relay secret needs updating afterwards. Until it is, mail sent through the
+relay fails with `HTTP 401` as well.
 
 ### The webhook contract
 
@@ -121,7 +131,9 @@ a `?db=` redirect would lose the POST body.
 - Asynchronous bounces never reach Odoo's `bounce@` alias: `Return-Path` is a
   Cloudflare-controlled header and bounces go to Cloudflare's own `cf-bounce` subdomain.
   Only the recipients Cloudflare rejects synchronously (`permanent_bounces`,
-  `suppressed_recipients`) are surfaced, as a failed mail.
+  `suppressed_recipients`) are surfaced, as a failed mail. Through the relay, Cloudflare
+  does not report them per recipient: a suppressed recipient fails the whole message,
+  or, with _Drop suppressed recipients_ on in Cloudflare, is dropped without notice.
 - Cloudflare rewrites `Message-ID`. Reply matching relies on the replying client
   propagating `References` (RFC 5322 §3.6.4), which every mainstream client does.
 - The whole message must fit Cloudflare's 5 MiB limit. Attachments owned by the business
@@ -154,7 +166,7 @@ real HTTP requests against the running test server.
 
 ## Related
 
-- [`Avunu/cloudflare-email-relay`](https://github.com/Avunu/cloudflare-email-relay) —
-  the Worker this module receives from, and the full wire contract.
+- [`Avunu/email-relay-worker`](https://github.com/Avunu/email-relay-worker) — the Worker
+  this module sends through and receives from, and the full wire contract.
 - [Cloudflare Email Service docs](https://developers.cloudflare.com/email-service/) —
   sending API, header allow-list, limits, Email Routing.

@@ -34,20 +34,39 @@
                 >
                     <group>
                         <field
+                            name="cloudflare_relay_url"
+                            placeholder="e.g. https://email-relay.example.workers.dev/send/acme"
+                        />
+                        <field
+                            name="cloudflare_relay_server_id"
+                            invisible="not cloudflare_relay_url"
+                            required="smtp_authentication == 'cloudflare' and cloudflare_relay_url"
+                            options="{'no_create': True}"
+                        />
+                        <field
                             name="cloudflare_account_id"
-                            required="smtp_authentication == 'cloudflare'"
+                            invisible="cloudflare_relay_url"
+                            required="smtp_authentication == 'cloudflare' and not cloudflare_relay_url"
                             placeholder="e.g. 0123456789abcdef0123456789abcdef"
                         />
                         <field
                             name="cloudflare_api_token"
-                            required="smtp_authentication == 'cloudflare'"
+                            invisible="cloudflare_relay_url"
+                            required="smtp_authentication == 'cloudflare' and not cloudflare_relay_url"
                             password="True"
                         />
                         <field name="cloudflare_send_when_neutralized" />
                     </group>
                     <group>
                         <div colspan="2" class="text-muted">
-                            <p>
+                            <p invisible="not cloudflare_relay_url">
+                                Mail goes out through the email relay, signed with
+                                the webhook secret it already holds for receiving.
+                                The <b>FROM Filtering</b> above must be one of this
+                                tenant's domains on the relay, onboarded for Email
+                                Sending.
+                            </p>
+                            <p invisible="cloudflare_relay_url">
                                 Create an account-owned token in the Cloudflare
                                 dashboard (Manage Account → Account API Tokens)
                                 with the <b>Email Sending: Edit</b> permission

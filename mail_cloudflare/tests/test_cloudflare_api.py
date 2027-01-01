@@ -10,6 +10,7 @@ not against hand-made messages.
 
 import base64
 import json
+from unittest.mock import patch
 
 import requests
 
@@ -25,7 +26,11 @@ from odoo.addons.mail_cloudflare.cloudflare_api import (
     USER_VERIFY_URL,
     CloudflareEmailError,
     CloudflareSendingSession,
+    RelaySendingSession,
     build_payload,
+    check_relay_url,
+    sign_send,
+    verify_relay,
     verify_token,
 )
 from odoo.addons.mail_cloudflare.tests.common import CloudflareCommon
@@ -729,6 +734,81 @@ class TestCloudflareApi(CloudflareCommon):
         self.assertEqual(len(self.cf_requests), 1)
 
     # -- harness ---------------------------------------------------------------
+
+    # -- through the relay -----------------------------------------------------
+
+    def _relay_session(self):
+        return RelaySendingSession(
+            self.CF_RELAY_URL,
+            "a-webhook-secret-of-sufficient-length",
+            from_filter="cf.example.com",
+            smtp_from=None,
+            mail_server_name="Relay",
+        )
+
+    def test_relay_signature_vector(self):
+        # Pinned by the relay's and the Frappe app's tests too.
+        self.assertEqual(
+            sign_send("key", 1700000000, "0123456789abcdef", b"hello"),
+            "v1=5857988a9e1ecc94b4afe14f9486faaf347e04c229f3dca64c0003f40954779a",
+        )
+
+    def test_relay_retry_repeats_the_id_and_signs_again(self):
+        message, smtp_from, smtp_to_list = self._build()
+        with (
+            self.mock_cloudflare([requests.ConnectionError("lost")]),
+            # only this module's clock: anything else in the process reads the real one
+            patch.object(cloudflare_api, "time", wraps=cloudflare_api.time) as clock,
+        ):
+            clock.time.side_effect = [1700000000, 1700000031]
+            self._relay_session().send_message(message, smtp_from, smtp_to_list)
+        first, second = (request["headers"] for request in self.cf_requests)
+        self.assertEqual(first["X-Email-Relay-Id"], second["X-Email-Relay-Id"])
+        self.assertEqual(first["X-Email-Relay-Timestamp"], "1700000000")
+        self.assertEqual(second["X-Email-Relay-Timestamp"], "1700000031")
+        self.assertNotEqual(
+            first["X-Email-Relay-Signature"], second["X-Email-Relay-Signature"]
+        )
+
+    def test_relay_errors(self):
+        message, smtp_from, smtp_to_list = self._build()
+        refusal = self._cf_error(422, "E_SENDER_NOT_ALLOWED", "not yours")
+        for response, error in (
+            (refusal, "^The email relay refused the message: HTTP 422"),
+            # a login page in front of the relay: never followed
+            ((302, "", {"Location": "https://login.example.com/"}), "HTTP 302"),
+        ):
+            with (
+                self.subTest(error=error),
+                self.mock_cloudflare([response]),
+                self.assertRaisesRegex(CloudflareEmailError, error) as raised,
+            ):
+                self._relay_session().send_message(message, smtp_from, smtp_to_list)
+            self.assertFalse(raised.exception.fatal)
+            self.assertEqual(len(self.cf_requests), 1)
+
+    def test_relay_verify_unreachable(self):
+        with (
+            self.mock_cloudflare([requests.ConnectionError("dns")]),
+            self.assertRaisesRegex(CloudflareEmailError, "reach the email relay"),
+        ):
+            verify_relay(self.CF_RELAY_URL, "secret")
+
+    def test_relay_url(self):
+        url = self.CF_RELAY_URL
+        self.assertEqual(check_relay_url(f" {url}/ "), url)
+        self.assertTrue(check_relay_url("http://localhost:8787/send/dev"))
+        for bad in (
+            None,
+            "https://relay.example.com",
+            "http://relay.example.com/send/acme",
+            "https://relay.example.com/send/Acme",
+            "https://relay.example.com/send/acme/verify",
+            "https://relay.example.com/send/acme?x=1",
+            "https://user@relay.example.com/send/acme",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(CloudflareEmailError):
+                check_relay_url(bad)
 
     def test_harness_signature_vector(self):
         # the vector the worker's unit tests pin; keep both sides in sync

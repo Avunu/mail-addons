@@ -21,7 +21,7 @@ Email through Cloudflare and two-way SMS through Twilio for Odoo
 
 These addons connect Odoo's messaging to Cloudflare and Twilio. `mail_cloudflare` is the Odoo part of a set of projects that give business systems email without SMTP credentials or IMAP polling:
 
-- [cloudflare-email-relay](https://github.com/Avunu/cloudflare-email-relay): the Worker that stores inbound mail and delivers it to the right system
+- [email-relay-worker](https://github.com/Avunu/email-relay-worker): the Worker that stores inbound mail, delivers it to the right system, and sends outbound mail for it
 - [cloudflare_email_delivery](https://github.com/Avunu/cloudflare_email_delivery): the same for Frappe and ERPNext
 - [wordpress-cloudflare-email](https://github.com/Avunu/wordpress-cloudflare-email): outbound mail for WordPress
 
@@ -34,13 +34,14 @@ These addons connect Odoo's messaging to Cloudflare and Twilio. `mail_cloudflare
 `mail_cloudflare`
 
 Send and receive Odoo email through Cloudflare, with no SMTP or IMAP provider in the
-loop. Outbound mail goes to the **Cloudflare Email Sending** REST API straight from
-`ir.mail_server`; inbound mail arrives from the **Cloudflare email relay** (the
-[`@avunu/cloudflare-email-relay`](https://github.com/Avunu/cloudflare-email-relay)
-Worker, deployed per fleet) over a signed HTTPS webhook and is fed to
-`mail.thread.message_process()` — the same path IMAP polling and `odoo-mailgate.py` use,
-so aliases, reply threading, bounces and the Incoming Mail Server options all behave as
-they do today.
+loop. Outbound mail goes from `ir.mail_server` to **Cloudflare Email Sending**, by way
+of the **Cloudflare email relay** (the
+[`@avunu/email-relay-worker`](https://github.com/Avunu/email-relay-worker) Worker,
+deployed per fleet) or straight to the REST API; inbound mail arrives from the relay
+over a signed HTTPS webhook. One secret, shared with the relay, signs both directions.
+Inbound mail is fed to `mail.thread.message_process()` — the same path IMAP polling and
+`odoo-mailgate.py` use, so aliases, reply threading, bounces and the Incoming Mail
+Server options all behave as they do today.
 
 ### [Mail Twilio Gateway](mail_gateway_twilio/README.md)
 

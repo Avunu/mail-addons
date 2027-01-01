@@ -27,6 +27,7 @@ from ..cloudflare_api import (
     MAX_EMAIL_SIZE_MB,
     CloudflareEmailError,
     CloudflareSendingSession,
+    RelaySendingSession,
 )
 
 
@@ -48,6 +49,22 @@ class IrMailServer(models.Model):
         help='An API token with the "Email Sending: Edit" permission on the '
         "account above.",
     )
+    cloudflare_relay_url = fields.Char(
+        string="Relay Send URL",
+        help="https://<relay host>/send/<tenant>. Sends through the Cloudflare "
+        "email relay, signed with the webhook secret of the incoming server "
+        "below, so no account ID or API token is needed. Leave empty to call the "
+        "Cloudflare API from this database.",
+    )
+    cloudflare_relay_server_id = fields.Many2one(
+        "fetchmail.server",
+        string="Relay Incoming Server",
+        domain=[("server_type", "=", "cloudflare")],
+        ondelete="restrict",
+        help="The Cloudflare Email Worker incoming mail server whose Webhook "
+        "Secret signs the mail sent through the relay: one secret, held by the "
+        "relay as this tenant's, for both directions.",
+    )
     cloudflare_send_when_neutralized = fields.Boolean(
         string="Send When Neutralized",
         copy=False,
@@ -67,7 +84,8 @@ class IrMailServer(models.Model):
             lambda server: server.smtp_authentication == "cloudflare"
         )
         cloudflare_servers.smtp_authentication_info = self.env._(
-            "Send through the Cloudflare Email Sending REST API instead of SMTP. \n"
+            "Send through Cloudflare Email Sending instead of SMTP: by way of the "
+            "email relay, or by calling the REST API with a token. \n"
             "The FROM Filtering must be a domain onboarded for Email Sending on "
             "the account: Cloudflare only sends from onboarded domains and "
             "returns per-recipient results synchronously."
@@ -94,8 +112,20 @@ class IrMailServer(models.Model):
             # out above it instead of embedding them.
             self.max_email_size = MAX_EMAIL_SIZE_MB
 
+    @api.onchange("cloudflare_relay_url")
+    def _onchange_cloudflare_relay_url(self):
+        """Pick the incoming server when there is only one to pick."""
+        if self.cloudflare_relay_url and not self.cloudflare_relay_server_id:
+            servers = self.env["fetchmail.server"].search(
+                [("server_type", "=", "cloudflare")], limit=2
+            )
+            if len(servers) == 1:
+                self.cloudflare_relay_server_id = servers
+
     @api.constrains(
         "smtp_authentication",
+        "cloudflare_relay_url",
+        "cloudflare_relay_server_id",
         "cloudflare_account_id",
         "cloudflare_api_token",
         "from_filter",
@@ -107,7 +137,9 @@ class IrMailServer(models.Model):
             # sudo: the token is a group_system field and the constraint also
             # runs for whoever flips smtp_authentication on an existing record
             server = server.sudo()
-            if not server.cloudflare_account_id:
+            if server.cloudflare_relay_url:
+                server._check_cloudflare_relay()
+            elif not server.cloudflare_account_id:
                 raise ValidationError(
                     self.env._(
                         "The Cloudflare Account ID is required for the outgoing "
@@ -115,7 +147,7 @@ class IrMailServer(models.Model):
                         server.name,
                     )
                 )
-            if not server.cloudflare_api_token:
+            elif not server.cloudflare_api_token:
                 raise ValidationError(
                     self.env._(
                         "The Cloudflare API Token is required for the outgoing "
@@ -135,6 +167,23 @@ class IrMailServer(models.Model):
                     )
                 )
 
+    def _check_cloudflare_relay(self):
+        self.ensure_one()
+        try:
+            cloudflare_api.check_relay_url(self.cloudflare_relay_url)
+        except CloudflareEmailError as exc:
+            raise ValidationError(exc.message) from exc
+        incoming = self.cloudflare_relay_server_id
+        if incoming.server_type != "cloudflare":
+            raise ValidationError(
+                self.env._(
+                    "The outgoing mail server “%s” sends through the email relay: "
+                    "choose the Cloudflare Email Worker incoming mail server whose "
+                    "webhook secret it signs with.",
+                    self.name,
+                )
+            )
+
     # -- sending ------------------------------------------------------------
 
     def _get_max_email_size(self):
@@ -152,14 +201,34 @@ class IrMailServer(models.Model):
         # sudo: connect() runs as whoever triggers the send and the token is
         # a group_system field; core reads smtp_pass the same way
         server = self.sudo()
+        options = {
+            "from_filter": server.from_filter,
+            "smtp_from": smtp_from,
+            "mail_server_name": server.display_name,
+            "only_to": server._cloudflare_neutralized_recipients(),
+        }
+        if server.cloudflare_relay_url:
+            return RelaySendingSession(
+                server.cloudflare_relay_url,
+                server._cloudflare_relay_secret(),
+                **options,
+            )
         return CloudflareSendingSession(
-            server.cloudflare_account_id,
-            server.cloudflare_api_token,
-            from_filter=server.from_filter,
-            smtp_from=smtp_from,
-            mail_server_name=server.display_name,
-            only_to=server._cloudflare_neutralized_recipients(),
+            server.cloudflare_account_id, server.cloudflare_api_token, **options
         )
+
+    def _cloudflare_relay_secret(self):
+        """The secret shared with the relay, held by the incoming server."""
+        secret = self.sudo().cloudflare_relay_server_id.cloudflare_webhook_secret
+        if not secret:
+            raise UserError(
+                self.env._(
+                    "The outgoing mail server “%s” has no webhook secret to sign "
+                    "with: check its Relay Incoming Server.",
+                    self.name,
+                )
+            )
+        return secret
 
     def _cloudflare_neutralized_recipients(self):
         """On a neutralized copy, the only addresses a Cloudflare server may
@@ -232,10 +301,12 @@ class IrMailServer(models.Model):
         )
 
     def test_smtp_connection(self, autodetect_max_email_size=False):
-        """Check the API token for Cloudflare servers, core's handshake for the rest.
+        """Check the relay or the API token for Cloudflare servers, core's handshake
+        for the rest.
 
         There is no SMTP dialogue to simulate: the token check (see
-        ``cloudflare_api.verify_token``) proves the token is active. The max
+        ``cloudflare_api.verify_token``) proves the token is active, the relay's
+        (``verify_relay``) that it knows the secret and can send. The max
         email size is not detected but known (Cloudflare's 5 MiB limit), so
         "Detect Max Limit" sets it.
         """
@@ -254,10 +325,15 @@ class IrMailServer(models.Model):
             )
         for server in cloudflare_servers:
             try:
-                cloudflare_api.verify_token(
-                    server.sudo().cloudflare_api_token,
-                    account_id=server.cloudflare_account_id,
-                )
+                if server.cloudflare_relay_url:
+                    cloudflare_api.verify_relay(
+                        server.cloudflare_relay_url, server._cloudflare_relay_secret()
+                    )
+                else:
+                    cloudflare_api.verify_token(
+                        server.sudo().cloudflare_api_token,
+                        account_id=server.cloudflare_account_id,
+                    )
             except CloudflareEmailError as exc:
                 raise UserError(
                     self.env._(
